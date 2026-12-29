@@ -96,9 +96,54 @@ docker compose up -d --build ------------------------------------- levanta desar
 docker compose -f compose.prod.yaml up -d --build ---------------- levanta producción
 
 Así ya no hace falta cambiar el .env ni crear .env.local en el servidor: cada ambiente toma su valor del compose.
+(Luego, con la imagen optimizada, en producción pasa a "args" en vez de "environment", ver OPTIMIZANDO IMAGEN)
 
 
 /---------- OPTIMIZANDO IMAGEN ----------/
+
+Nota: Se crea frontend/Dockerfile.prod con multi-stage build (construcción en varias etapas):
+* Paso 1 (build-stage): usa Node para compilar el frontend (npm run build) -> genera /app/dist con HTML, JS y CSS estáticos
+* Paso 2: usa Nginx y copia SOLO /app/dist (COPY --from=build-stage). Node, node_modules y el código no quedan en la imagen final -> imagen mucho más liviana
+
+# Paso 1
+FROM node:20.5.0-alpine3.18 AS build-stage
+WORKDIR /app/
+COPY package*.json .
+RUN npm install
+COPY . .
+ARG VITE_API_URL
+RUN ["npm", "run", "build"]
+
+# Paso 2
+FROM nginx:1.25.1-alpine3.17-slim
+COPY --from=build-stage /app/dist /usr/share/nginx/html
+EXPOSE 80
+CMD ["nginx", "-g", "daemon off;"]
+
+docker build -t holamundoapp -f Dockerfile.prod . --------------- construye la imagen con un Dockerfile distinto (desde la carpeta frontend)
+* -f Dockerfile.prod: qué Dockerfile usar (sin -f busca "Dockerfile")
+* . (punto final): el contexto, la carpeta desde donde se toman los archivos. Es OBLIGATORIO, sin él da error "requires 1 argument"
+
+docker run -d -p 8080:80 --name holamundoapp holamundoapp -------- para probar la imagen (Nginx escucha en el puerto 80)
+
+En compose.prod.yaml el servicio app queda así:
+  app:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.prod
+      args:
+        VITE_API_URL: http://[ip_publica_remota]:3000
+    ports:
+      - 80:80
+
+docker compose -f compose.prod.yaml up --build ----------------- construye y levanta producción con la imagen optimizada
+
+Ojo:
+* VITE_API_URL se fija al CONSTRUIR (npm run build la escribe dentro del JS). Por eso en producción va en "args" y no en "environment" (Nginx no lee variables). Si cambia la IP hay que reconstruir.
+* "args" del compose solo llega si el Dockerfile declara "ARG VITE_API_URL" (antes del npm run build), si no se ignora y se usa el .env
+* El puerto cambia a 80:80 (Nginx), ya no 80:5173 (Vite)
+* El volumen ./frontend/src:/app/src ya no sirve en producción (Nginx no usa /app), se quita
+* Escribir "AS" en mayúscula en el FROM, si no Docker muestra un warning (FromAsCasing)
 
 
 
