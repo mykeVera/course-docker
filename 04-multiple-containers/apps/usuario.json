@@ -1,0 +1,11 @@
+{
+  "nombre": "Juan",
+  "apellido": "Perez",
+  "edad": 18,
+  "activo": true,
+  "etiquetas": ["estudiante", "programador"],
+  "direccion": {
+    "calle": "Calle Falsa 123",
+    "numero": "503"
+  }
+}
